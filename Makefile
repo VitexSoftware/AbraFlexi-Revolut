@@ -32,6 +32,9 @@ buildx:
 drun:
 	docker run  -f Containerfile --env-file .env vitexsoftware/abraflexi-revolut:latest
 
+import: ## Import specified file to AbraFlexi
+	cd src ; php -q ./abraflexi-revolut-csv-import.php
+
 # Optional overrides: MONTH_FROM=YYYY-MM MONTH_TO=YYYY-MM DOWNLOAD_DIR=path CURRENCIES=CZK,EUR LOGIN_TIMEOUT=600
 MONTH_FROM ?=
 MONTH_TO ?=

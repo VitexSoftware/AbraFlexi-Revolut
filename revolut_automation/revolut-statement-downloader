@@ -3,6 +3,7 @@ import argparse
 import glob
 import logging
 import os
+import re
 import shutil
 import time
 
@@ -618,14 +619,40 @@ def parse_args():
     return parser.parse_args()
 
 
+MONTH_RE = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
+
+
+def ask(prompt: str, required: bool = False, pattern: "re.Pattern[str]" = None) -> str:
+    """Prompt the user, re-asking on undecodable bytes or malformed input.
+
+    input() decodes strictly on some terminals and raises UnicodeDecodeError on
+    stray non-UTF-8 bytes (e.g. a dead-key glitch); without this guard the
+    whole download run crashes before the browser starts.
+    """
+    while True:
+        try:
+            answer = input(prompt).strip()
+        except UnicodeDecodeError:
+            print("Neplatné znaky na vstupu, zkuste to prosím znovu.")
+            continue
+        except EOFError:
+            print()
+            raise SystemExit("Neinteraktivní vstup ukončen.")
+        if pattern is not None and answer and not pattern.match(answer):
+            print("Neplatný formát, očekává se např. 2025-10.")
+            continue
+        if answer or not required:
+            return answer
+
+
 if __name__ == "__main__":
     args = parse_args()
-    month_from = args.month_from or input("Zadejte počáteční měsíc (např. 2025-10): ")
-    month_to = args.month_to or input("Zadejte koncový měsíc (např. 2025-10): ")
-    download_dir = args.download_dir or (input("Zadejte adresář pro stažení (nepovinné): ") or None)
+    month_from = args.month_from or ask("Zadejte počáteční měsíc (např. 2025-10): ", required=True, pattern=MONTH_RE)
+    month_to = args.month_to or ask("Zadejte koncový měsíc (např. 2025-10): ", required=True, pattern=MONTH_RE)
+    download_dir = args.download_dir or (ask("Zadejte adresář pro stažení (nepovinné): ") or None)
     currencies_raw = args.currencies
     if currencies_raw is None:
-        currencies_raw = input("Zadejte měny oddělené čárkou, např. CZK,EUR (nepovinné): ") or None
+        currencies_raw = ask("Zadejte měny oddělené čárkou, např. CZK,EUR (nepovinné): ") or None
     currencies = [c.strip() for c in currencies_raw.split(",") if c.strip()] if currencies_raw else None
 
     results = download_revolut_statements(
