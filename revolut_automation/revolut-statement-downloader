@@ -148,6 +148,24 @@ def close_any_overlay(driver):
         pass
 
 
+def close_extra_tabs(driver):
+    """Close every tab except the one Selenium is currently on (e.g. a PDF viewer tab
+    opened by Generate). Returns the number of tabs closed. Switches back to the app tab.
+    """
+    closed = 0
+    try:
+        current = driver.current_window_handle
+        for handle in driver.window_handles:
+            if handle != current:
+                driver.switch_to.window(handle)
+                driver.close()
+                closed += 1
+        driver.switch_to.window(current)
+    except WebDriverException as exc:
+        log.warning("Could not close extra browser tabs: %s", exc)
+    return closed
+
+
 def dismiss_transient_overlay(driver):
     """Wait briefly for a leftover OverlayBase after the month picker closes.
 
@@ -254,15 +272,41 @@ def dismiss_cookie_banner(driver):
         log.warning("Could not dismiss cookie consent banner: %s", exc)
 
 
-def wait_for_new_file(download_dir, before_files, timeout=60):
-    """Wait until a new, non-partial file appears in download_dir."""
+def wait_for_new_file(download_dir, before_files, timeout=60, driver=None):
+    """Wait until a new, non-partial file appears in download_dir.
+
+    When a driver is given, also abort early if Generate opened an extra browser tab
+    (Revolut renders the statement as a PDF viewer tab instead of downloading when the
+    PDF export tab is selected) - otherwise this would sit here for the whole timeout.
+    """
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         current_files = set(glob.glob(os.path.join(download_dir, "*")))
         new_files = [f for f in current_files - before_files if not f.endswith((".crdownload", ".part"))]
         if new_files:
             return new_files[0]
+        if driver is not None and close_extra_tabs(driver):
+            raise RevolutDownloadError(
+                "Generate opened a document in a new browser tab instead of downloading a file "
+                "(PDF export selected?)"
+            )
         time.sleep(1)
+    return None
+
+
+def visible_year_heading(driver):
+    """Return the year shown in the open month picker, or None.
+
+    There can be several role=heading elements in the page (some hidden, with empty
+    text - reading the first one blindly raises ValueError on int('')), so only
+    accept a displayed heading whose text is a plain year number.
+    """
+    for element in driver.find_elements(By.XPATH, "//div[@role='heading' and @aria-level='2']"):
+        try:
+            if element.is_displayed() and element.text.strip().isdigit():
+                return int(element.text.strip())
+        except WebDriverException:
+            continue
     return None
 
 
@@ -288,14 +332,14 @@ def select_statement_month(driver, field_label: str, year: int, month: int):
     target_month_name = MONTH_NAMES[month - 1]
 
     for _ in range(30):
-        year_heading = wait_for_element(
-            driver,
-            By.XPATH,
-            "//div[@role='heading' and @aria-level='2']",
-            timeout=10,
-            description="date picker year heading",
-        )
-        current_year = int(year_heading.text.strip())
+        deadline = time.monotonic() + 10
+        current_year = None
+        while current_year is None and time.monotonic() < deadline:
+            current_year = visible_year_heading(driver)
+            if current_year is None:
+                time.sleep(0.3)
+        if current_year is None:
+            raise RevolutDownloadError("Date picker year heading not found")
 
         if current_year == year:
             break
@@ -453,22 +497,33 @@ def generate_and_download_statement(driver, month_from: str, month_to: str, down
     time.sleep(3)
     snapshot(driver, f"after_statement_click_{currency}")
 
-    log.info("Selecting Excel/CSV export...")
+    log.info("Selecting Excel export format...")
+    # Current Revolut UI: the Statement dialog has PDF/Excel tabs identified by
+    # data-rui-tab-label; the visible label lives in a nested span, so matching the
+    # button's own text (the old approach) silently fails and Generate exports a PDF.
     try:
-        excel_btn = wait_for_element(
+        excel_tab = wait_for_element(
             driver,
             By.XPATH,
-            "//button[contains(translate(text(), 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'), 'csv') "
-            "or contains(translate(text(), 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'), 'excel')]",
+            "//button[@role='tab'][.//*[@data-rui-tab-label='Excel']] "
+            "| //*[@data-rui-tab-label='Excel']",
             timeout=10,
-            description="CSV/Excel export tab",
+            description="Excel export tab",
         )
-        safe_click(driver, excel_btn)
+        safe_click(driver, excel_tab)
         time.sleep(1)
-        snapshot(driver, f"after_csv_click_{currency}")
+        excel_button = driver.execute_script(
+            "return arguments[0].closest('button[role=tab]') || arguments[0];", excel_tab
+        )
+        if excel_button.get_attribute("aria-selected") != "true":
+            driver.execute_script("arguments[0].click();", excel_button)
+            time.sleep(1)
+        if excel_button.get_attribute("aria-selected") != "true":
+            raise RevolutDownloadError("Excel export tab could not be selected")
+        snapshot(driver, f"after_excel_click_{currency}")
     except RevolutDownloadError:
-        snapshot(driver, f"csv_tab_not_found_{currency}")
-        log.warning("CSV/Excel export tab not found, continuing with default export format.")
+        snapshot(driver, f"excel_tab_not_found_{currency}")
+        raise
 
     log.info("Setting date range...")
     try:
@@ -519,7 +574,7 @@ def generate_and_download_statement(driver, month_from: str, month_to: str, down
         pass
 
     log.info("Waiting for download to complete...")
-    downloaded = wait_for_new_file(download_dir, before_files, timeout=60)
+    downloaded = wait_for_new_file(download_dir, before_files, timeout=60, driver=driver)
 
     close_statement_dialog(driver)
 
@@ -569,6 +624,7 @@ def download_revolut_statements(
 
         for currency in currencies:
             close_any_overlay(driver)
+            close_extra_tabs(driver)
             try:
                 if currency:
                     select_currency_account(driver, currency)

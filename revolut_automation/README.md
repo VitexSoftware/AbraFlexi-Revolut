@@ -96,6 +96,13 @@ in a different form:
   grid, not text inputs — typing into them silently does nothing. The picker
   can leave an overlay that blocks Generate; overlays are dismissed and
   clicks use the same JS fallback.
+- **Export format**: the Statement dialog has **PDF / Excel** tabs and PDF is
+  pre-selected. The visible tab label sits in a nested `<span
+  data-rui-tab-label="Excel">`, not in the button's own text, so the script
+  matches the containing `button[role=tab]` by that attribute. If the Excel tab
+  cannot be selected, that currency is reported as failed instead of letting
+  Revolut open the statement as a PDF in a new browser tab (which is not a file
+  download and would otherwise look like a 60s download timeout).
 - **Download directory**: Firefox/Chrome ignore a *relative* download path and
   fall back to `~/Downloads`, which makes the script hang waiting in the wrong
   folder. The tool always resolves `--download-dir` to an absolute path.
