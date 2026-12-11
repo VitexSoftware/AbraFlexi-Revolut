@@ -99,11 +99,13 @@ if ($csvFile) {
 
             $transNumber = RevolutCsvHelper::buildTransNumber($currency, $started, $amount);
             $extId = RevolutCsvHelper::buildExternalId($started, $currency, $amount, $completed, $balance);
+            $legacyExtId = RevolutCsvHelper::buildLegacyExternalId($started, $currency, $amount, $completed, $balance);
             $normalizedAmount = RevolutCsvHelper::normalizeAmount($amount);
 
             // Fetch any records with same incoming number and then compare amount/currency/description
 
-            $isDuplicate = $banker->recordExists($extId);
+            $isDuplicate = $banker->recordExists($extId)
+                || ($legacyExtId !== $extId && $banker->recordExists($legacyExtId));
 
             if ($isDuplicate === false) {
                 $banker->dataReset();

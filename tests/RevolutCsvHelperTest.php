@@ -384,4 +384,19 @@ class RevolutCsvHelperTest extends TestCase
         $id = RevolutCsvHelper::buildExternalId('2025-09-04 08:04:10', 'EUR', '163.68', null, null);
         $this->assertStringStartsWith('ext:rev:', $id);
     }
+
+    public function testBuildExternalIdHasNoNumericConversionSuffix(): void
+    {
+        // 8 hex chars - no base_convert() over a value exceeding PHP_INT_MAX.
+        $id = RevolutCsvHelper::buildExternalId('2025-09-04 08:04:10', 'EUR', '163.68', null, null);
+        $this->assertMatchesRegularExpression('/^ext:rev:[0-9a-f]{8}$/', $id);
+    }
+
+    public function testBuildLegacyExternalIdIsStableForSameInput(): void
+    {
+        $id1 = RevolutCsvHelper::buildLegacyExternalId('2025-09-04 08:04:10', 'EUR', '163.68', '2025-09-04 08:04:11', '170.09');
+        $id2 = RevolutCsvHelper::buildLegacyExternalId('2025-09-04 08:04:10', 'EUR', '163.68', '2025-09-04 08:04:11', '170.09');
+        $this->assertSame($id1, $id2);
+        $this->assertMatchesRegularExpression('/^ext:rev:[0-9a-z]{8}$/', $id1);
+    }
 }
