@@ -49,9 +49,10 @@ distributions.each { distro ->
         def buildVer = ''
 
         node {
-            // Agents may share /var/lib/jenkins, so the default workspace path of two
-            // branches running on different agents can be the same directory.
-            ws('workspace/' + env.JOB_NAME + '-' + distroCode) {
+            // /var/lib/jenkins is shared over NFS by the nodes (Jenkins, boys) that lock a workspace
+            // separately: two branches could get the same directory. Own directory per branch and
+            // build, because leftovers of a previous build cannot be removed over NFS.
+            ws('branches/' + env.JOB_NAME.replace('/', '_') + '_' + distroCode + '_' + env.BUILD_NUMBER) {
             ansiColor('xterm') {
                 stage('Checkout ' + distroName) {
                     sh 'sudo chown -R jenkins:jenkins . 2>/dev/null || true'
