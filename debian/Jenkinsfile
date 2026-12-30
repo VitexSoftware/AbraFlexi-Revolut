@@ -49,6 +49,9 @@ distributions.each { distro ->
         def buildVer = ''
 
         node {
+            // Agents may share /var/lib/jenkins, so the default workspace path of two
+            // branches running on different agents can be the same directory.
+            ws('workspace/' + env.JOB_NAME + '-' + distroCode) {
             ansiColor('xterm') {
                 stage('Checkout ' + distroName) {
                     sh 'sudo chown -R jenkins:jenkins . 2>/dev/null || true'
@@ -159,6 +162,7 @@ distributions.each { distro ->
                         '''
                     }
                 }
+            }
             }
         }
     }
