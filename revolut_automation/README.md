@@ -14,7 +14,7 @@ This installs the `revolut-statement-downloader` command plus its dependencies (
 
 ### Manual install
 
-1. Install dependencies: Python 3, [Selenium](https://pypi.org/project/selenium/), and a browser driver on PATH — either `geckodriver` (Firefox, Debian package `gecko-driver`) or `chromedriver` (Chrome/Chromium, Debian package `chromium-driver`); e.g. `sudo apt install python3-selenium gecko-driver` (or `chromium-driver`). The tool auto-detects whichever is installed, preferring `geckodriver` when both are present. Force a specific one with `REVOLUT_BROWSER=firefox` or `REVOLUT_BROWSER=chrome`, or point `REVOLUT_GECKODRIVER`/`REVOLUT_CHROMEDRIVER` at a binary that isn't on PATH.
+1. Install dependencies: Python 3, [Selenium](https://pypi.org/project/selenium/), and a browser driver on PATH — either `geckodriver` (Firefox, Debian package `gecko-driver`) or `chromedriver` (Chrome/Chromium, Debian package `chromium-driver`); e.g. `sudo apt install python3-selenium gecko-driver` (or `chromium-driver`). The tool auto-detects whichever is installed, preferring `geckodriver` when both are present. If Firefox is installed as a snap (the Ubuntu default), the snap's own `/snap/bin/geckodriver` is used, because a `geckodriver` from outside the snap can't start it. Force a specific one with `REVOLUT_BROWSER=firefox` or `REVOLUT_BROWSER=chrome`, or point `REVOLUT_GECKODRIVER`/`REVOLUT_CHROMEDRIVER` at a binary that isn't on PATH.
 2. Run the script (`./revolut-statement-downloader` if installed via the .deb, or `python3 revolut-statement-downloader` from a checkout), either interactively:
    ```bash
    revolut-statement-downloader
@@ -52,8 +52,9 @@ The account switcher is located via Revolut's `Select account` button, then
 matched by currency **name** (e.g. "Euro", "Czech koruna" — Revolut lists
 pockets by name, not ISO code) using a small built-in mapping for common
 currencies. If Revolut's UI doesn't match — e.g. a currency outside that
-mapping, or the switcher itself changed — the script logs a warning and
-continues against whatever account was already active; check the log.
+mapping, or the switcher itself changed — that currency is reported as `FAILED`
+and nothing is saved for it, so a file never contains a different account than
+its name says. The same applies when the export format or date range can't be set.
 
 ### A note on Revolut UI changes
 
@@ -70,6 +71,12 @@ in a different form:
   automatically.
 - **Date range**: the "Starting on"/"Ending on" fields are a month/year picker
   grid, not text inputs — typing into them silently does nothing.
+- **Export format**: PDF is preselected; the CSV export is behind a tab labelled
+  "Excel", whose text sits in a nested `<span>` (match `.`, not `text()`).
+- **Overlays**: a dialog layer can cover the page after login; clicks are retried
+  and then dispatched via JavaScript.
+- **Language**: selectors match the English UI, so the browser is started with
+  English as its preferred language regardless of the system locale.
 - **Download**: some accounts auto-download right after "Generate"; others
   show a "Statement is ready" sheet with its own Download button. Both are handled.
 

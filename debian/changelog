@@ -1,3 +1,19 @@
+abraflexi-revolut (1.2.2) unstable; urgency=medium
+
+  * revolut-statement-downloader: find the CSV export tab again after
+    another Revolut UI change (now labelled "Excel" in a nested element);
+    the PDF format was left selected and nothing was downloaded.
+  * revolut-statement-downloader: cope with overlays covering buttons
+    after login instead of aborting.
+  * revolut-statement-downloader: request the English UI regardless of
+    the system locale.
+  * revolut-statement-downloader: use the geckodriver shipped in the
+    Firefox snap when Firefox is installed as a snap.
+  * revolut-statement-downloader: fail instead of saving a misnamed file
+    when the currency, format or date range can't be set.
+
+ -- Vítězslav Dvořák <info@vitexsoftware.cz>  Wed, 30 Dec 2026 19:37:41 +0100
+
 abraflexi-revolut (1.2.1) unstable; urgency=medium
 
   * Fix RevolutCsvHelper: "Deposit"/"Vklad" transactions (e.g. incoming

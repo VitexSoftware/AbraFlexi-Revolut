@@ -7,7 +7,7 @@ import shutil
 import time
 
 from selenium import webdriver
-from selenium.common.exceptions import TimeoutException, WebDriverException
+from selenium.common.exceptions import ElementClickInterceptedException, TimeoutException, WebDriverException
 from selenium.webdriver.chrome.options import Options as ChromeOptions
 from selenium.webdriver.chrome.service import Service as ChromeService
 from selenium.webdriver.common.by import By
@@ -40,6 +40,17 @@ class RevolutDownloadError(RuntimeError):
     """Raised when a required page step could not be completed."""
 
 
+def find_geckodriver():
+    """
+    Locate geckodriver. A Firefox installed as a snap (the Ubuntu default) can't be started by
+    a geckodriver from outside the snap, so prefer the one the snap itself ships.
+    """
+    snap_geckodriver = "/snap/bin/geckodriver"
+    if (shutil.which("firefox") or "").startswith("/snap/") and os.access(snap_geckodriver, os.X_OK):
+        return snap_geckodriver
+    return shutil.which("geckodriver")
+
+
 def create_driver(download_dir):
     """
     Build a Selenium WebDriver, auto-detecting whichever browser driver is installed on this
@@ -53,7 +64,7 @@ def create_driver(download_dir):
     invoke it even if a driver is already on PATH, and fails on Debian where that binary isn't
     shipped. Always resolve a concrete path ourselves.
     """
-    geckodriver_path = os.environ.get("REVOLUT_GECKODRIVER") or shutil.which("geckodriver")
+    geckodriver_path = os.environ.get("REVOLUT_GECKODRIVER") or find_geckodriver()
     chromedriver_path = os.environ.get("REVOLUT_CHROMEDRIVER") or shutil.which("chromedriver")
     browser = os.environ.get("REVOLUT_BROWSER", "").strip().lower()
 
@@ -65,6 +76,8 @@ def create_driver(download_dir):
         options = FirefoxOptions()
         options.add_argument("-width=1600")
         options.add_argument("-height=1000")
+        # The selectors below match Revolut's English UI, whatever the system locale is.
+        options.set_preference("intl.accept_languages", "en-US, en")
         options.set_preference("browser.download.folderList", 2)
         options.set_preference("browser.download.dir", download_dir)
         options.set_preference("browser.download.useDownloadDir", True)
@@ -84,6 +97,7 @@ def create_driver(download_dir):
             {
                 "download.default_directory": download_dir,
                 "download.prompt_for_download": False,
+                "intl.accept_languages": "en-US,en",
             },
         )
         service = ChromeService(executable_path=chromedriver_path)
@@ -119,6 +133,27 @@ def snapshot(driver, name):
             f.write(driver.page_source)
     except Exception as exc:
         log.warning("Could not save debug snapshot %s: %s", name, exc)
+
+
+def click(driver, element, timeout=5):
+    """
+    Click an element that may be covered by an overlay (loading layer, promo dialog, ...).
+
+    Retries while the overlay goes away by itself, then falls back to a JavaScript click,
+    which is dispatched to the element no matter what is drawn over it.
+    """
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            element.click()
+            return
+        except ElementClickInterceptedException:
+            if time.monotonic() >= deadline:
+                break
+            time.sleep(0.5)
+    log.info("Element is covered by an overlay, clicking it via JavaScript.")
+    snapshot(driver, "click_intercepted")
+    driver.execute_script("arguments[0].click()", element)
 
 
 def close_any_overlay(driver):
@@ -161,7 +196,7 @@ def dismiss_cookie_banner(driver):
             timeout=10,
             description="cookie consent banner",
         )
-        reject_btn.click()
+        click(driver, reject_btn)
         time.sleep(1)
         log.info("Dismissed cookie consent banner.")
     except RevolutDownloadError:
@@ -196,7 +231,7 @@ def select_statement_month(driver, field_label: str, year: int, month: int):
         timeout=10,
         description=f"'{field_label}' field",
     )
-    field_input.click()
+    click(driver, field_input)
     time.sleep(1)
 
     target_month_name = MONTH_NAMES[month - 1]
@@ -222,7 +257,7 @@ def select_statement_month(driver, field_label: str, year: int, month: int):
             timeout=10,
             description=f"'{direction}' year button",
         )
-        nav_btn.click()
+        click(driver, nav_btn)
         time.sleep(0.3)
     else:
         raise RevolutDownloadError(f"Could not navigate date picker to year {year}")
@@ -234,7 +269,7 @@ def select_statement_month(driver, field_label: str, year: int, month: int):
         timeout=10,
         description=f"{target_month_name} {year} month cell",
     )
-    month_cell.click()
+    click(driver, month_cell)
     time.sleep(1)
 
 
@@ -300,11 +335,11 @@ def login(driver, confirm_timeout=180):
 
 def select_currency_account(driver, currency: str):
     """
-    Best-effort switch of the active account/pocket to the given currency (e.g. 'CZK', 'EUR')
+    Switch the active account/pocket to the given currency (e.g. 'CZK', 'EUR')
     before generating a statement. Revolut multi-currency accounts expose an account switcher
     listing each currency pocket; this looks for an entry whose text contains the currency code.
-    Non-fatal if it can't be found - the statement flow will just run against whatever account
-    is currently active.
+    Raises RevolutDownloadError if it can't be found - otherwise another account's statement
+    would be saved under this currency's file name.
     """
     log.info("Selecting %s account...", currency)
     snapshot(driver, f"before_select_{currency}")
@@ -316,7 +351,7 @@ def select_currency_account(driver, currency: str):
             timeout=10,
             description="account switcher",
         )
-        switcher.click()
+        click(driver, switcher)
         time.sleep(1)
         snapshot(driver, f"after_switcher_click_{currency}")
 
@@ -328,17 +363,12 @@ def select_currency_account(driver, currency: str):
             timeout=10,
             description=f"{currency} ({currency_name}) account entry",
         )
-        account_entry.click()
+        click(driver, account_entry)
         time.sleep(1)
-        return True
     except RevolutDownloadError:
         snapshot(driver, f"select_account_failed_{currency}")
-        log.warning(
-            "Could not automatically switch to the %s account. "
-            "Make sure it is selected manually before the statement is generated.",
-            currency,
-        )
-        return False
+        log.error("Could not switch to the %s account.", currency)
+        raise
 
 
 def generate_and_download_statement(driver, month_from: str, month_to: str, download_dir: str, currency: str = None):
@@ -350,35 +380,30 @@ def generate_and_download_statement(driver, month_from: str, month_to: str, down
         "//span[contains(text(),'Statement') or contains(text(),'Výpis')]",
         description="Statement button",
     )
-    statement_btn.click()
+    click(driver, statement_btn)
     time.sleep(3)
     snapshot(driver, f"after_statement_click_{currency}")
 
     log.info("Selecting Excel/CSV export...")
-    try:
-        excel_btn = wait_for_element(
-            driver,
-            By.XPATH,
-            "//button[contains(translate(text(), 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'), 'csv') "
-            "or contains(translate(text(), 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'), 'excel')]",
-            timeout=10,
-            description="CSV/Excel export tab",
-        )
-        excel_btn.click()
-        time.sleep(1)
-        snapshot(driver, f"after_csv_click_{currency}")
-    except RevolutDownloadError:
-        snapshot(driver, f"csv_tab_not_found_{currency}")
-        log.warning("CSV/Excel export tab not found, continuing with default export format.")
+    # The label sits in a nested <span>, so match the button's whole text (.), not text().
+    # Failing here is deliberate: the default format is PDF, which is useless for the importer.
+    excel_btn = wait_for_element(
+        driver,
+        By.XPATH,
+        "//button[contains(translate(., 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'), 'csv') "
+        "or contains(translate(., 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'), 'excel')]",
+        timeout=10,
+        description="CSV/Excel export tab",
+    )
+    click(driver, excel_btn)
+    time.sleep(1)
+    snapshot(driver, f"after_csv_click_{currency}")
 
     log.info("Setting date range...")
-    try:
-        from_year, from_month = (int(part) for part in month_from.split("-"))
-        to_year, to_month = (int(part) for part in month_to.split("-"))
-        select_statement_month(driver, "Starting on", from_year, from_month)
-        select_statement_month(driver, "Ending on", to_year, to_month)
-    except RevolutDownloadError as exc:
-        log.warning("Could not set date range (%s), continuing with the default range shown in the UI.", exc)
+    from_year, from_month = (int(part) for part in month_from.split("-"))
+    to_year, to_month = (int(part) for part in month_to.split("-"))
+    select_statement_month(driver, "Starting on", from_year, from_month)
+    select_statement_month(driver, "Ending on", to_year, to_month)
 
     log.info("Generating statement...")
     generate_btn = wait_for_element(
@@ -389,7 +414,7 @@ def generate_and_download_statement(driver, month_from: str, month_to: str, down
         description="Generate button",
     )
     before_files = set(glob.glob(os.path.join(download_dir, "*")))
-    generate_btn.click()
+    click(driver, generate_btn)
     log.info("Statement generation triggered.")
     time.sleep(2)
     snapshot(driver, f"after_generate_click_{currency}")
@@ -404,7 +429,7 @@ def generate_and_download_statement(driver, month_from: str, month_to: str, down
             timeout=5,
             description="'Statement is ready' Download button",
         )
-        ready_download_btn.click()
+        click(driver, ready_download_btn)
         log.info("Clicked Download on the 'Statement is ready' sheet.")
         time.sleep(1)
     except RevolutDownloadError:

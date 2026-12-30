@@ -127,6 +127,12 @@ failure modes already hit and fixed once (may recur in a different form):
   koruna"), not by ISO code.
 - The statement date picker is a month/year grid (`aria-label="September 2025"`
   per cell), not a text input — filling it like a text field silently does nothing.
+- The CSV export is behind a tab labelled "Excel" (PDF is preselected) whose text
+  is in a nested `<span>` — XPath `text()` on the button misses it, use `.`.
+- A dialog layer can cover the page after login — use the `click()` helper, not
+  `element.click()`.
+- Never fall back to defaults when currency, format or date range can't be set:
+  the file would be named after something it doesn't contain.
 - Some accounts show a "Statement is ready" sheet with its own Download button
   after clicking Generate; others download immediately. Handle both.
 
