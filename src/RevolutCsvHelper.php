@@ -135,7 +135,10 @@ class RevolutCsvHelper
      */
     public static function buildExternalId(string $started, string $currency, string $amount, ?string $completed, ?string $balance): string
     {
-        return 'ext:rev:'.substr(base_convert(md5($started.$currency.$amount.$completed.$balance), 16, 36), 0, 8);
+        // An md5 exceeds PHP_INT_MAX, so base_convert() loses precision and newer PHP versions
+        // emit a notice about it. Only the leading 8 characters are used. Keep the calculation
+        // as it is: changed ids would make already imported transactions import again.
+        return 'ext:rev:'.substr(@base_convert(md5($started.$currency.$amount.$completed.$balance), 16, 36), 0, 8);
     }
 
     /**

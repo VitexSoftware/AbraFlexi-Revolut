@@ -372,6 +372,17 @@ class RevolutCsvHelperTest extends TestCase
         $this->assertSame($id1, $id2);
     }
 
+    /**
+     * Ids already stored in AbraFlexi must never change, or transactions would be imported twice.
+     */
+    public function testBuildExternalIdKeepsKnownValue(): void
+    {
+        $this->assertSame(
+            'ext:rev:1gchqyyx',
+            RevolutCsvHelper::buildExternalId('2025-09-04 08:04:10', 'EUR', '163.68', '2025-09-04 08:04:11', '170.09'),
+        );
+    }
+
     public function testBuildExternalIdDiffersForDifferentInput(): void
     {
         $id1 = RevolutCsvHelper::buildExternalId('2025-09-04 08:04:10', 'EUR', '163.68', '2025-09-04 08:04:11', '170.09');

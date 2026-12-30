@@ -1,3 +1,11 @@
+abraflexi-revolut (1.2.3) unstable; urgency=medium
+
+  * RevolutCsvHelper: silence the base_convert() precision notice emitted
+    by newer PHP versions for every imported transaction. The generated
+    external ids are unchanged, so deduplication keeps working.
+
+ -- Vítězslav Dvořák <info@vitexsoftware.cz>  Wed, 30 Dec 2026 21:14:47 +0100
+
 abraflexi-revolut (1.2.2) unstable; urgency=medium
 
   * revolut-statement-downloader: find the CSV export tab again after
